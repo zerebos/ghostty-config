@@ -38,6 +38,8 @@
     };
 
     const parsed = $derived.by(() => parseKeybind(value));
+    let tableName: string = $derived(parsed.table ?? "");
+    let clearTable: boolean = $derived(Boolean(parsed.tableClear));
     let prefixes: string[] = $derived.by(() => {
         if (!parsed.trigger) return [];
         return [...parsed.trigger.prefixes];
@@ -135,17 +137,28 @@
         return actionArg;
     }
 
+    function getPrefix() {
+        const table = tableName.trim();
+        return table ? `${table}/` : "";
+    }
+
+    function getActionText() {
+        const computedArg = getComputedArg();
+        return `${actionName}${computedArg ? `:${computedArg}` : ""}`;
+    }
+
     function getTrigger() {
         return formatTrigger({prefixes: [...prefixes], steps});
     }
 
     function getPreview() {
-        const trigger = getTrigger();
-        const computedArg = getComputedArg();
-        return `${trigger}=${actionName}${computedArg ? `:${computedArg}` : ""}`;
+        const prefix = getPrefix();
+        if (clearTable) return prefix;
+        return `${prefix}${getTrigger()}=${getActionText()}`;
     }
 
     function getErrors() {
+        if (clearTable && !tableName.trim()) return ["table name is required to clear a table"];
         return parseKeybind(getPreview()).error ?? [];
     }
 
@@ -181,17 +194,30 @@
 
 <div class="editor" in:fly={{y: 30, duration: 200}}>
     <Group>
-        <Item name="Prefixes">
-            <div class="prefix-row">
-                {#each VALID_PREFIXES as prefix (prefix)}
-                    <label>
-                        <Checkbox checked={prefixes.includes(prefix)} onchange={() => togglePrefix(prefix)} />
-                        {prefix}
-                    </label>
-                {/each}
+        <Item name="Table" note="Optional key table name. Bindings in a table are only active while that table is active (Ghostty 1.3+).">
+            <div class="table-row">
+                <Text bind:value={tableName} placeholder="default" />
+                <label>
+                    <Checkbox checked={clearTable} onchange={(checked: boolean) => {clearTable = checked;}} />
+                    clear table
+                </label>
             </div>
         </Item>
+        {#if !clearTable}
+            <Separator />
+            <Item name="Prefixes">
+                <div class="prefix-row">
+                    {#each VALID_PREFIXES as prefix (prefix)}
+                        <label>
+                            <Checkbox checked={prefixes.includes(prefix)} onchange={() => togglePrefix(prefix)} />
+                            {prefix}
+                        </label>
+                    {/each}
+                </div>
+            </Item>
+        {/if}
     </Group>
+    {#if !clearTable}
     <Group title="Trigger" borderless>
         <div class="sequence">
             <datalist id="key-options">
@@ -289,12 +315,17 @@
             </Item>
         {/if}
      </Group>
+    {/if}
     <Group title="Result" borderless>
         <div class="preview-box">
             <div class="row">
-                    <span class="p4">{getTrigger()}</span>
+                {#if clearTable}
+                    <span class="p4">{getPrefix()}</span>
+                {:else}
+                    <span class="p4">{getPrefix()}{getTrigger()}</span>
                     <span> = </span>
-                    <span class="p5">{actionName}{getComputedArg() ? `:${getComputedArg()}` : ""}</span>
+                    <span class="p5">{getActionText()}</span>
+                {/if}
             </div>
         </div>
         {#if getErrors().length}
@@ -331,6 +362,22 @@
         display: flex;
         gap: 16px;
         flex-wrap: wrap;
+    }
+
+    .table-row {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+    }
+
+    .table-row label {
+        border-radius: var(--radius-level-4);
+        font-size: 0.8rem;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--bg-level-2);
     }
 
     .prefix-row label {

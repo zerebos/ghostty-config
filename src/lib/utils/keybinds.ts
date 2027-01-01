@@ -345,11 +345,29 @@ export type ParsedTrigger = {
 };
 
 export type ParsedKeybind = {
+    table?: string;
+    tableClear?: boolean;
     trigger?: ParsedTrigger;
     action?: string;
     args?: string;
     error?: string[];
 };
+
+/**
+ * Splits the optional Ghostty key-table prefix off a keybind value.
+ * Mirrors Ghostty's own rule: a `/` only starts a table when it appears before
+ * the first `=` and the text before it is non-empty and has no `+`/`>` (which
+ * are trigger syntax, so `ctrl+/=action` stays a default-table binding).
+ */
+function splitTable(value: string): {table?: string; binding: string;} {
+    const eq = value.indexOf("=");
+    const head = eq === -1 ? value : value.slice(0, eq);
+    const slash = head.indexOf("/");
+    if (slash <= 0) return {binding: value};
+    const table = value.slice(0, slash);
+    if (table.includes("+") || table.includes(">")) return {binding: value};
+    return {table, binding: value.slice(slash + 1)};
+}
 
 const KEY_SET = new Set<string>(KEY_NAMES as readonly string[]);
 
@@ -522,13 +540,18 @@ function validateAction(action: string, args: string | undefined) {
 }
 
 export function parseKeybind(value: string): ParsedKeybind {
-    const colon = value.indexOf("=");
-    if (colon === -1) return {error: ["missing '=' between trigger and action"]};
-    const trigger = value.slice(0, colon).trim();
-    const actionPart = value.slice(colon + 1).trim();
-    if (!trigger || !actionPart) return {error: ["trigger or action missing"]};
+    const raw = value.trim();
+    const {table, binding} = splitTable(raw);
+    const base = table ? {table} : {};
+    // `<table>/` with no binding defines and clears the table.
+    if (table && binding === "") return {...base, tableClear: true, error: []};
+    const colon = binding.indexOf("=");
+    if (colon === -1) return {...base, error: ["missing '=' between trigger and action"]};
+    const trigger = binding.slice(0, colon).trim();
+    const actionPart = binding.slice(colon + 1).trim();
+    if (!trigger || !actionPart) return {...base, error: ["trigger or action missing"]};
     const parsedTrigger = parseTrigger(trigger);
-    if (!parsedTrigger) return {error: ["invalid trigger format"]};
+    if (!parsedTrigger) return {...base, error: ["invalid trigger format"]};
     const argIndex = actionPart.indexOf(":");
     const action = argIndex === -1 ? actionPart : actionPart.slice(0, argIndex);
     const args = argIndex === -1 ? undefined : actionPart.slice(argIndex + 1);
@@ -556,7 +579,7 @@ export function parseKeybind(value: string): ParsedKeybind {
             break;
         }
     }
-    return {trigger: parsedTrigger, action, args, error: errors.filter(Boolean)};
+    return {...base, trigger: parsedTrigger, action, args, error: errors.filter(Boolean)};
 }
 
 export function canonicalTrigger(parsed: ParsedTrigger) {
@@ -568,19 +591,25 @@ export function canonicalTrigger(parsed: ParsedTrigger) {
     return steps.join(">");
 }
 
+function canonicalKeybind(entry: ParsedKeybind) {
+    if (!entry.trigger) return "";
+    const canonical = canonicalTrigger(entry.trigger);
+    return entry.table ? `${entry.table}/${canonical}` : canonical;
+}
+
 export function getDiagnostics(keybinds: string[]) {
     const entries = keybinds.map(parseKeybind);
     const counts: Record<string, number> = {};
     entries.forEach((entry) => {
         if (entry.trigger) {
-            const canon = canonicalTrigger(entry.trigger);
+            const canon = canonicalKeybind(entry);
             counts[canon] = (counts[canon] || 0) + 1;
         }
     });
     return entries.map((entry) => {
         const status = entry.error && entry.error.length ? "invalid" : "ok";
         if (entry.trigger) {
-            const canon = canonicalTrigger(entry.trigger);
+            const canon = canonicalKeybind(entry);
             const duplicate = counts[canon] > 1;
             return {status, duplicate, errors: entry.error ?? [], canonical: canon};
         }
