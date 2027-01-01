@@ -274,3 +274,74 @@ describe("getDiagnostics", () => {
         expect(diagnostics[0]?.canonical).toBe("ctrl+key_a");
     });
 });
+
+describe("key tables", () => {
+    it("parses a binding inside a key table", () => {
+        const parsed = parseKeybind("foo/ctrl+a=new_window");
+
+        expect(parsed.error).toEqual([]);
+        expect(parsed.table).toBe("foo");
+        expect(parsed.tableClear).toBeUndefined();
+        expect(parsed.trigger?.steps).toEqual([{key: "a", modifiers: ["ctrl"]}]);
+        expect(parsed.action).toBe("new_window");
+    });
+
+    it("supports prefixes and sequences inside a key table", () => {
+        const prefixed = parseKeybind("foo/global:ctrl+a=new_window");
+
+        expect(prefixed.error).toEqual([]);
+        expect(prefixed.table).toBe("foo");
+        expect(prefixed.trigger?.prefixes).toEqual(["global"]);
+
+        const sequence = parseKeybind("foo/ctrl+a>ctrl+b=new_window");
+
+        expect(sequence.error).toEqual([]);
+        expect(sequence.table).toBe("foo");
+        expect(sequence.trigger?.steps).toEqual([
+            {key: "a", modifiers: ["ctrl"]},
+            {key: "b", modifiers: ["ctrl"]}
+        ]);
+    });
+
+    it("parses a table clear entry", () => {
+        const parsed = parseKeybind("foo/");
+
+        expect(parsed.error).toEqual([]);
+        expect(parsed.table).toBe("foo");
+        expect(parsed.tableClear).toBe(true);
+        expect(parsed.trigger).toBeUndefined();
+    });
+
+    it("keeps slash-key bindings in the default table", () => {
+        const parsed = parseKeybind("ctrl+/=ignore");
+
+        expect(parsed.error).toEqual([]);
+        expect(parsed.table).toBeUndefined();
+        expect(parsed.trigger?.steps).toEqual([{key: "/", modifiers: ["ctrl"]}]);
+    });
+
+    it("rejects table bindings without a trigger or action", () => {
+        expect(parseKeybind("foo/ctrl+a").error).toContain("missing '=' between trigger and action");
+        expect(parseKeybind("foo/=ignore").error).toContain("trigger or action missing");
+    });
+
+    it("scopes duplicate diagnostics to the table", () => {
+        const diagnostics = getDiagnostics([
+            "ctrl+a=ignore",
+            "foo/ctrl+a=ignore",
+            "bar/ctrl+a=ignore",
+            "foo/ctrl+b=ignore",
+            "foo/ctrl+b=new_tab"
+        ]);
+
+        expect(diagnostics.map((d) => d.duplicate)).toEqual([false, false, false, true, true]);
+        expect(diagnostics[1]?.canonical).toBe("foo/ctrl+a");
+    });
+
+    it("treats table clear entries as valid and never duplicate", () => {
+        const diagnostics = getDiagnostics(["foo/", "foo/"]);
+
+        expect(diagnostics.map((d) => d.status)).toEqual(["ok", "ok"]);
+        expect(diagnostics.map((d) => d.duplicate)).toEqual([false, false]);
+    });
+});

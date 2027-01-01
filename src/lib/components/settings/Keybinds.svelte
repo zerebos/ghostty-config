@@ -89,12 +89,18 @@
         if (shouldReset) resetDefaults();
     }
 
+    function splitKeybind(entry: string) {
+        const eq = entry.indexOf("=");
+        return eq === -1 ? [entry, ""] : [entry.slice(0, eq), entry.slice(eq + 1)];
+    }
+
     function update(index: number, isAction: boolean = false) {
         return (event: Event) => {
-            const current = value[index].split("=");
-            const indexToUpdate = isAction ? 1 : 0;
-            current[indexToUpdate] = (event.target as HTMLInputElement).value;
-            value[index] = current.join("=");
+            const current = splitKeybind(value[index]);
+            const next = (event.target as HTMLInputElement).value;
+            if (isAction) current[1] = next;
+            else current[0] = next;
+            value[index] = current[1] === "" ? current[0] : `${current[0]}=${current[1]}`;
         };
     }
 
@@ -147,8 +153,8 @@
                 tabindex="0"
                 aria-selected={selected.includes(i)}
             >
-                <Text value={value[i].split("=")[0]} blank={true} align="left" change={update(i)} />
-                <Text value={value[i].split("=")[1]} blank={true} change={update(i, true)} />
+                <Text value={splitKeybind(value[i])[0]} blank={true} align="left" change={update(i)} />
+                <Text value={splitKeybind(value[i])[1]} blank={true} change={update(i, true)} />
             </div>
         {/each}
     </div>
